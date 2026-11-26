@@ -1,0 +1,21 @@
+[
+  ["inventory","resource",{"resource":"inventory","value":"stock:18"}],
+  ["billing","resource",{"resource":"billing","value":"invoice:open"}],
+  ["begin-a","begin",{"tx":"ship","owner":"alice","team":"warehouse","importance":8}],
+  ["begin-b","begin",{"tx":"bill","owner":"bob","team":"finance","importance":3,"guarded":true}],
+  ["hold-inv","acquire",{"tx":"ship","owner":"alice","resource":"inventory","mode":"X","ticket":"SHIP-I"}],
+  ["hold-bill","acquire",{"tx":"bill","owner":"bob","resource":"billing","mode":"X","ticket":"BILL-B"}],
+  ["stage-inv","write",{"tx":"ship","owner":"alice","resource":"inventory","value":"stock:17"}],
+  ["stage-bill","write",{"tx":"bill","owner":"bob","resource":"billing","value":"invoice:paid"}],
+  ["wait-a","acquire",{"tx":"ship","owner":"alice","resource":"billing","mode":"X","ticket":"SHIP-B"}],
+  ["wait-b","acquire",{"tx":"bill","owner":"bob","resource":"inventory","mode":"X","ticket":"BILL-I"}],
+  ["first-scan","scan",{"scan":"closed-cycle"}],
+  ["ordinary-grant","authorize",{"principal":"local","team":"finance"}],
+  ["denied","resolve",{"resolution":"no-scope","scan":"closed-cycle","focus":"ship","principal":"local"}],
+  ["incident-grant","authorize",{"principal":"incident","team":"finance","allow_guarded":true}],
+  ["rollback","resolve",{"resolution":"do-abort","scan":"closed-cycle","focus":"ship","principal":"incident"}],
+  ["stale","resolve",{"resolution":"stale-repeat","scan":"closed-cycle","focus":"ship","principal":"incident"}],
+  ["stage-final","write",{"tx":"ship","owner":"alice","resource":"billing","value":"invoice:shipping-review"}],
+  ["commit","finish",{"tx":"ship","owner":"alice"}],
+  ["after","scan",{"scan":"cleared"}]
+]
