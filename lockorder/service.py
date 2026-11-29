@@ -16,6 +16,12 @@ OPERATIONS = {
     'authorize': coordinator.authorize,
     'scan': coordinator.scan,
     'resolve': coordinator.resolve,
+    'block_open': work.block_open,
+    'block_gateway': work.block_gateway,
+    'block_allocate': work.block_allocate,
+    'block_publish': work.block_publish,
+    'block_recover': work.block_recover,
+    'block_reclaim_present': work.block_reclaim_present,
 }
 SIGNATURES = {op: inspect.signature(handler) for op, handler in OPERATIONS.items()}
 GENESIS = '0' * 64

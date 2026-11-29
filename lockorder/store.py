@@ -60,16 +60,47 @@ CREATE TABLE IF NOT EXISTS resolutions (
     resolution TEXT PRIMARY KEY, scan TEXT NOT NULL REFERENCES graph_scans(scan), principal TEXT NOT NULL,
     focus TEXT NOT NULL, disposition TEXT NOT NULL, victim TEXT, regranted TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS block_registry (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1), capacity INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS block_holds (
+    hold_id TEXT PRIMARY KEY, tx TEXT NOT NULL REFERENCES transactions(tx),
+    slot INTEGER NOT NULL, generation INTEGER NOT NULL,
+    alloc_receipt TEXT NOT NULL UNIQUE, state TEXT NOT NULL CHECK (state IN ('held', 'reclaimed'))
+);
+CREATE TABLE IF NOT EXISTS block_publish_intents (
+    tx TEXT NOT NULL REFERENCES transactions(tx), resource TEXT NOT NULL REFERENCES resources(resource),
+    hold_id TEXT NOT NULL REFERENCES block_holds(hold_id),
+    state TEXT NOT NULL CHECK (state IN ('staged', 'consumed', 'discarded')),
+    PRIMARY KEY (tx, resource)
+);
+CREATE TABLE IF NOT EXISTS block_publications (
+    resource TEXT NOT NULL REFERENCES resources(resource), revision INTEGER NOT NULL,
+    tx TEXT NOT NULL REFERENCES transactions(tx), hold_id TEXT NOT NULL, slot INTEGER NOT NULL,
+    generation INTEGER NOT NULL, alloc_receipt TEXT NOT NULL, reclaim_receipt TEXT NOT NULL,
+    PRIMARY KEY (resource, revision)
+);
+CREATE TABLE IF NOT EXISTS block_reclaim_debts (
+    debt_id TEXT PRIMARY KEY, hold_id TEXT NOT NULL, tx TEXT NOT NULL, slot INTEGER NOT NULL,
+    generation INTEGER NOT NULL, alloc_receipt TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('pending', 'done')),
+    physical INTEGER NOT NULL, reclaim_receipt TEXT, cause TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS block_gate (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1), available INTEGER NOT NULL
+);
 """
 
 
 def connect(path, *, readonly=False):
+    from .blocks import BlockConnection
     if str(path) == ':memory:':
-        conn = sqlite3.connect(':memory:', isolation_level=None)
+        conn = sqlite3.connect(':memory:', isolation_level=None, factory=BlockConnection)
     else:
         resolved = Path(path).resolve()
         target = resolved.as_uri() + '?mode=ro' if readonly else resolved
-        conn = sqlite3.connect(target, uri=readonly, isolation_level=None, timeout=10)
+        conn = sqlite3.connect(target, uri=readonly, isolation_level=None, timeout=10,
+                               factory=BlockConnection)
     conn.row_factory = sqlite3.Row
     conn.execute('PRAGMA foreign_keys = ON')
     if readonly:

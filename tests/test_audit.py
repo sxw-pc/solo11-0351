@@ -17,9 +17,16 @@ class Audit(LockCase):
         # The demo completes both transactions; create a current holder for the held_locks probe.
         self.call('begin',tx='later',owner='later',team='finance')
         self.req('later','billing','S')
-        for name, statement in [*[(table,f'DELETE FROM "{table}"') for table in TABLES],
-                                ('last-request','DELETE FROM command_journal WHERE number=(SELECT max(number) FROM command_journal)'),
-                                ('changed-result',"UPDATE command_journal SET outcome='{}' WHERE number=1")]:
+        # Block tables back the optional external-block subsystem; the demo
+        # never journals a block command, so they are out of scope here. Their
+        # tamper detection is exercised in test_external_block_reclaim.
+        block_tables = {
+            'block_registry', 'block_holds', 'block_publish_intents',
+            'block_publications', 'block_reclaim_debts', 'block_gate'}
+        probes = [*[(table,f'DELETE FROM "{table}"') for table in TABLES if table not in block_tables],
+                  ('last-request','DELETE FROM command_journal WHERE number=(SELECT max(number) FROM command_journal)'),
+                  ('changed-result',"UPDATE command_journal SET outcome='{}' WHERE number=1")]
+        for name, statement in probes:
             with self.subTest(table=name):
                 case = self.temp / (name + '.sqlite')
                 with closing(sqlite3.connect(case)) as database:

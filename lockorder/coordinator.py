@@ -45,9 +45,11 @@ def permitted(conn, principal, cycle):
     return authorized
 
 
-def resolve(conn, resolution, scan, focus, principal):
+def resolve(conn, resolution, scan, focus, principal, block_mode=work.RECLAIM_FIRST):
     for value in (resolution, scan, focus, principal):
         name(value)
+    if block_mode not in work.BLOCK_MODES:
+        raise Rejected('invalid_block_mode', mode=block_mode)
     if conn.execute('SELECT 1 FROM resolutions WHERE resolution=?', (resolution,)).fetchone():
         raise Rejected('resolution_exists', resolution=resolution)
     saved = conn.execute('SELECT * FROM graph_scans WHERE scan=?', (scan,)).fetchone()
@@ -63,5 +65,7 @@ def resolve(conn, resolution, scan, focus, principal):
     if not authorized:
         return record(*args, 'no_authorized_victim')
     victim = min(authorized, key=lambda row: (row['importance'], -row['admission'], row['tx']))['tx']
-    aftermath = work.settle(conn, victim, False, 'resolution:' + resolution)
+    # Deadlock resolution and ordinary finish share one external-block
+    # reclaim contract: a local abort never frees an external slot by itself.
+    aftermath = work.settle(conn, victim, False, 'resolution:' + resolution, block_mode)
     return record(*args, 'victim_aborted', victim, aftermath['regranted'])
