@@ -17,5 +17,8 @@
   ["stale","resolve",{"resolution":"stale-repeat","scan":"closed-cycle","focus":"ship","principal":"incident"}],
   ["stage-final","write",{"tx":"ship","owner":"alice","resource":"billing","value":"invoice:shipping-review"}],
   ["commit","finish",{"tx":"ship","owner":"alice"}],
-  ["after","scan",{"scan":"cleared"}]
+  ["after","scan",{"scan":"cleared"}],
+  ["joint-begin","begin",{"tx":"ledger","owner":"carol","team":"finance","importance":2}],
+  ["joint-hold","joint_acquire",{"tx":"ledger","owner":"carol","ticket":"LEDGER-J","request":[{"resource":"billing","mode":"X"},{"resource":"inventory","mode":"S"}]}],
+  ["joint-view","joint_status",{"tx":"ledger","owner":"carol","ticket":"LEDGER-J"}]
 ]

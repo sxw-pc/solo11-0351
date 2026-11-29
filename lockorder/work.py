@@ -36,7 +36,7 @@ def stage(conn, tx, owner, resource, value):
     locks.transaction_row(conn, tx, name(owner))
     locks.resource_row(conn, resource)
     content(value)
-    if locks.pending(conn, tx):
+    if locks.pending(conn, tx) or locks.joint_pending(conn, tx):
         raise Rejected('transaction_waiting', tx=tx)
     holder = conn.execute("SELECT 1 FROM held_locks WHERE resource=? AND tx=? AND mode='X'", (resource, tx)).fetchone()
     if holder is None:
@@ -70,6 +70,6 @@ def finish(conn, tx, owner, commit=True):
     locks.transaction_row(conn, tx, name(owner))
     if type(commit) is not bool:
         raise Rejected('invalid_commit_flag')
-    if commit and locks.pending(conn, tx):
+    if commit and (locks.pending(conn, tx) or locks.joint_pending(conn, tx)):
         raise Rejected('transaction_waiting', tx=tx)
     return settle(conn, tx, commit, 'owner:' + tx)

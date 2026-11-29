@@ -33,13 +33,26 @@ CREATE TABLE IF NOT EXISTS held_locks (
     resource TEXT NOT NULL REFERENCES resources(resource), tx TEXT NOT NULL REFERENCES transactions(tx),
     mode TEXT NOT NULL CHECK (mode IN ('S', 'X')), PRIMARY KEY (resource, tx)
 );
+CREATE TABLE IF NOT EXISTS joint_tickets (
+    joint TEXT PRIMARY KEY, sequence INTEGER NOT NULL UNIQUE, tx TEXT NOT NULL REFERENCES transactions(tx),
+    identity TEXT NOT NULL, members TEXT NOT NULL, state TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS open_joint_identity ON joint_tickets(tx, identity)
+    WHERE state IN ('waiting', 'granted', 'satisfied');
 CREATE TABLE IF NOT EXISTS lock_requests (
     ticket TEXT PRIMARY KEY, sequence INTEGER NOT NULL UNIQUE, tx TEXT NOT NULL REFERENCES transactions(tx),
     resource TEXT NOT NULL REFERENCES resources(resource), mode TEXT NOT NULL CHECK (mode IN ('S', 'X')),
-    state TEXT NOT NULL
+    state TEXT NOT NULL, joint TEXT REFERENCES joint_tickets(joint)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS one_wait_per_tx ON lock_requests(tx) WHERE state='waiting';
+CREATE UNIQUE INDEX IF NOT EXISTS one_wait_per_tx ON lock_requests(tx) WHERE state='waiting' AND joint IS NULL;
 CREATE INDEX IF NOT EXISTS resource_queue ON lock_requests(resource, sequence) WHERE state='waiting';
+CREATE INDEX IF NOT EXISTS joint_queue ON lock_requests(joint, sequence) WHERE state='waiting';
+CREATE UNIQUE INDEX IF NOT EXISTS joint_wait ON joint_tickets(tx) WHERE state='waiting';
+CREATE TABLE IF NOT EXISTS joint_members (
+    joint TEXT NOT NULL REFERENCES joint_tickets(joint), resource TEXT NOT NULL REFERENCES resources(resource),
+    mode TEXT NOT NULL CHECK (mode IN ('S', 'X')), ticket TEXT NOT NULL UNIQUE REFERENCES lock_requests(ticket),
+    PRIMARY KEY (joint, resource)
+);
 CREATE TABLE IF NOT EXISTS lock_transitions (
     number INTEGER PRIMARY KEY, ticket TEXT NOT NULL REFERENCES lock_requests(ticket),
     state TEXT NOT NULL, cause TEXT NOT NULL

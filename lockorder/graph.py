@@ -6,9 +6,13 @@ from .wire import fingerprint
 def observe(conn):
     waiting = conn.execute("SELECT * FROM lock_requests WHERE state='waiting' ORDER BY sequence").fetchall()
     edges = []
+    seen = set()
     for request in waiting:
         for blocker, basis in blockers(conn, request):
-            edges.append((request['tx'], blocker, request['ticket'], request['resource'], basis))
+            edge = (request['tx'], blocker, request['ticket'], request['resource'], basis)
+            if edge not in seen:
+                seen.add(edge)
+                edges.append(edge)
     return sorted(edges)
 
 
