@@ -60,6 +60,14 @@ CREATE TABLE IF NOT EXISTS resolutions (
     resolution TEXT PRIMARY KEY, scan TEXT NOT NULL REFERENCES graph_scans(scan), principal TEXT NOT NULL,
     focus TEXT NOT NULL, disposition TEXT NOT NULL, victim TEXT, regranted TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS resource_weights (
+    resource TEXT PRIMARY KEY REFERENCES resources(resource), weight INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS group_plans (
+    resolution TEXT PRIMARY KEY, scan TEXT NOT NULL, principal TEXT NOT NULL, focus TEXT NOT NULL,
+    component TEXT NOT NULL, victims TEXT NOT NULL, quoted_loss INTEGER NOT NULL,
+    executed TEXT NOT NULL, regranted TEXT NOT NULL, status TEXT NOT NULL
+);
 """
 
 

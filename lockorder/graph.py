@@ -57,6 +57,12 @@ def cycles(edges):
     return sorted(groups)
 
 
+def involving(components, members):
+    """Components sharing at least one transaction with the given members."""
+    wanted = set(members)
+    return [component for component in components if wanted.intersection(component)]
+
+
 def capture(conn):
     edges = observe(conn)
     return edges, cycles(edges), fingerprint(edges)

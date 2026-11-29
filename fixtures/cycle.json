@@ -17,5 +17,21 @@
   ["stale","resolve",{"resolution":"stale-repeat","scan":"closed-cycle","focus":"ship","principal":"incident"}],
   ["stage-final","write",{"tx":"ship","owner":"alice","resource":"billing","value":"invoice:shipping-review"}],
   ["commit","finish",{"tx":"ship","owner":"alice"}],
-  ["after","scan",{"scan":"cleared"}]
+  ["after","scan",{"scan":"cleared"}],
+  ["begin-restock","begin",{"tx":"restock","owner":"alice","team":"warehouse","importance":2}],
+  ["begin-recount","begin",{"tx":"recount","owner":"carol","team":"warehouse","importance":1}],
+  ["restock-hold","acquire",{"tx":"restock","owner":"alice","resource":"inventory","mode":"X","ticket":"RESTOCK-I"}],
+  ["recount-hold","acquire",{"tx":"recount","owner":"carol","resource":"billing","mode":"X","ticket":"RECOUNT-B"}],
+  ["restock-stage","write",{"tx":"restock","owner":"alice","resource":"inventory","value":"stock:16"}],
+  ["recount-stage","write",{"tx":"recount","owner":"carol","resource":"billing","value":"invoice:recount"}],
+  ["weigh-inventory","weigh",{"resource":"inventory","weight":4}],
+  ["weigh-billing","weigh",{"resource":"billing","weight":2}],
+  ["restock-wait","acquire",{"tx":"restock","owner":"alice","resource":"billing","mode":"X","ticket":"RESTOCK-B"}],
+  ["recount-wait","acquire",{"tx":"recount","owner":"carol","resource":"inventory","mode":"X","ticket":"RECOUNT-I"}],
+  ["second-scan","scan",{"scan":"second-cycle"}],
+  ["warehouse-grant","authorize",{"principal":"local","team":"warehouse"}],
+  ["group-resolve","resolve_group",{"resolution":"group-1","scan":"second-cycle","focus":"restock","principal":"local"}],
+  ["restock-final","write",{"tx":"restock","owner":"alice","resource":"billing","value":"invoice:restocked"}],
+  ["restock-commit","finish",{"tx":"restock","owner":"alice"}],
+  ["final-scan","scan",{"scan":"cleared-again"}]
 ]

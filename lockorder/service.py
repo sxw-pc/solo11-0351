@@ -16,6 +16,8 @@ OPERATIONS = {
     'authorize': coordinator.authorize,
     'scan': coordinator.scan,
     'resolve': coordinator.resolve,
+    'weigh': coordinator.weigh,
+    'resolve_group': coordinator.resolve_group,
 }
 SIGNATURES = {op: inspect.signature(handler) for op, handler in OPERATIONS.items()}
 GENESIS = '0' * 64

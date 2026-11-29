@@ -10,6 +10,7 @@ from .wire import Rejected, encode
 TABLES = (
     'transactions', 'resources', 'write_intents', 'committed_writes', 'held_locks',
     'lock_requests', 'lock_transitions', 'resolver_grants', 'graph_scans', 'graph_edges', 'resolutions',
+    'resource_weights', 'group_plans',
 )
 
 
