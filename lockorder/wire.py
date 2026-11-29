@@ -29,6 +29,12 @@ def number(value, minimum=0):
     return value
 
 
+def digest(value):
+    if not isinstance(value, str) or not re.fullmatch(r'[0-9a-f]{64}', value):
+        raise Rejected('bad_digest', value=value)
+    return value
+
+
 def names(values):
     if not isinstance(values, list):
         raise Rejected('expected_name_list')

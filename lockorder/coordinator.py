@@ -28,13 +28,19 @@ def scan(conn, scan):
             'edges': [dict(zip(('waiter', 'blocker', 'ticket', 'resource', 'basis'), edge)) for edge in edges]}
 
 
-def record(conn, resolution, scan, principal, focus, disposition, victim=None, regranted=()):
+def record(conn, resolution, scan, principal, focus, disposition, victim=None, regranted=(), protected=()):
     conn.execute('INSERT INTO resolutions VALUES (?, ?, ?, ?, ?, ?, ?)',
                  (resolution, scan, principal, focus, disposition, victim, encode(regranted)))
-    return {'status': disposition, 'resolution': resolution, 'victim': victim, 'regranted': list(regranted)}
+    return {'status': disposition, 'resolution': resolution, 'victim': victim,
+            'regranted': list(regranted), 'protected': list(protected)}
 
 
 def permitted(conn, principal, cycle):
+    """Active transactions the principal may sacrifice.
+
+    Prepared branches keep state='prepared', so this query never returns them:
+    a branch whose global decision is still unknown is not an ordinary victim.
+    """
     authorized = []
     for tx in cycle:
         row = conn.execute('SELECT t.* FROM transactions t JOIN resolver_grants g ON t.team=g.team '
@@ -43,6 +49,15 @@ def permitted(conn, principal, cycle):
         if row:
             authorized.append(row)
     return authorized
+
+
+def protected(conn, cycle):
+    """Prepared branches inside a captured component: visible blockers, never victims."""
+    if not cycle:
+        return []
+    marks = ','.join('?' * len(cycle))
+    return [row['tx'] for row in conn.execute(
+        f"SELECT tx FROM transactions WHERE state='prepared' AND tx IN ({marks}) ORDER BY tx", cycle)]
 
 
 def resolve(conn, resolution, scan, focus, principal):
@@ -60,8 +75,9 @@ def resolve(conn, resolution, scan, focus, principal):
     if not target:
         return record(*args, 'no_cycle_for_focus')
     authorized = permitted(conn, principal, target)
+    immune = protected(conn, target)
     if not authorized:
-        return record(*args, 'no_authorized_victim')
+        return record(*args, 'no_authorized_victim', protected=immune)
     victim = min(authorized, key=lambda row: (row['importance'], -row['admission'], row['tx']))['tx']
     aftermath = work.settle(conn, victim, False, 'resolution:' + resolution)
-    return record(*args, 'victim_aborted', victim, aftermath['regranted'])
+    return record(*args, 'victim_aborted', victim, aftermath['regranted'], protected=immune)

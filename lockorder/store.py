@@ -60,6 +60,11 @@ CREATE TABLE IF NOT EXISTS resolutions (
     resolution TEXT PRIMARY KEY, scan TEXT NOT NULL REFERENCES graph_scans(scan), principal TEXT NOT NULL,
     focus TEXT NOT NULL, disposition TEXT NOT NULL, victim TEXT, regranted TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS prepared_branches (
+    tx TEXT PRIMARY KEY REFERENCES transactions(tx),
+    coordinator TEXT NOT NULL, term INTEGER NOT NULL, digest TEXT NOT NULL,
+    outcome TEXT, decision TEXT
+);
 """
 
 

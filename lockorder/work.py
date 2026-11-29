@@ -1,6 +1,6 @@
-"""Transaction ownership, fenced write intents and terminal resource revisions."""
+"""Transaction ownership, fenced write intents, terminal revisions and prepared branches."""
 from . import locks
-from .wire import Rejected, name, number
+from .wire import Rejected, digest as require_digest, encode, fingerprint, name, number
 
 
 def content(value):
@@ -67,9 +67,125 @@ def settle(conn, tx, commit, cause):
 
 
 def finish(conn, tx, owner, commit=True):
-    locks.transaction_row(conn, tx, name(owner))
+    row = conn.execute('SELECT * FROM transactions WHERE tx=?', (name(tx),)).fetchone()
+    if not row or row['owner'] != name(owner):
+        raise Rejected('transaction_not_owned', tx=tx)
+    if row['state'] == 'prepared':
+        raise Rejected('branch_awaits_decision', tx=tx)
+    if row['state'] != 'active':
+        raise Rejected('transaction_terminal', tx=tx, state=row['state'])
     if type(commit) is not bool:
         raise Rejected('invalid_commit_flag')
     if commit and locks.pending(conn, tx):
         raise Rejected('transaction_waiting', tx=tx)
     return settle(conn, tx, commit, 'owner:' + tx)
+
+
+def prepare(conn, tx, owner, coordinator, term):
+    """Promise this branch's staged intents to an independent global decision.
+
+    The branch keeps its write intents, its held locks and any outstanding
+    wait, but freezes: the ordinary client finish can neither publish nor roll
+    back, and only a decision bound to this exact prepare may settle it.
+    """
+    name(coordinator)
+    number(term, 1)
+    row = conn.execute('SELECT * FROM transactions WHERE tx=?', (name(tx),)).fetchone()
+    if not row or row['owner'] != name(owner):
+        raise Rejected('transaction_not_owned', tx=tx)
+    if row['state'] == 'prepared':
+        raise Rejected('branch_already_prepared', tx=tx)
+    if row['state'] != 'active':
+        raise Rejected('transaction_terminal', tx=tx, state=row['state'])
+    staged = conn.execute("SELECT resource, value FROM write_intents WHERE tx=? AND state='staged' "
+                          'ORDER BY resource', (tx,)).fetchall()
+    intents = [[entry['resource'], entry['value']] for entry in staged]
+    digest = fingerprint(intents)
+    conn.execute('INSERT INTO prepared_branches VALUES (?, ?, ?, ?, NULL, NULL)',
+                 (tx, coordinator, term, digest))
+    conn.execute("UPDATE transactions SET state='prepared' WHERE tx=?", (tx,))
+    return {'status': 'branch_prepared', 'tx': tx, 'coordinator': coordinator, 'term': term,
+            'digest': digest, 'intents': [dict(resource=resource, value=value) for resource, value in intents]}
+
+
+DECISION_FIELDS = ('tx', 'digest', 'term', 'outcome', 'issuer', 'kind')
+
+
+def decision_record(value):
+    if not isinstance(value, dict) or sorted(value) != sorted(DECISION_FIELDS):
+        raise Rejected('invalid_decision_record')
+    record = {key: value[key] for key in DECISION_FIELDS}
+    name(record['tx'])
+    name(record['issuer'])
+    require_digest(record['digest'])
+    number(record['term'], 1)
+    if record['outcome'] not in ('commit', 'abort') or record['kind'] not in ('decision', 'close'):
+        raise Rejected('invalid_decision_record')
+    return record
+
+
+def binds(prepared, record):
+    return (record['tx'] == prepared['tx'] and record['digest'] == prepared['digest']
+            and record['term'] == prepared['term']
+            and (record['kind'] == 'close' or record['issuer'] == prepared['coordinator']))
+
+
+def bind(prepared, record):
+    tx = prepared['tx']
+    if record['tx'] != tx or record['digest'] != prepared['digest']:
+        raise Rejected('decision_not_bound', tx=tx)
+    if record['term'] != prepared['term']:
+        raise Rejected('decision_term_mismatch', tx=tx,
+                       prepared_term=prepared['term'], decision_term=record['term'])
+    if record['kind'] == 'decision' and record['issuer'] != prepared['coordinator']:
+        raise Rejected('decision_not_bound', tx=tx)
+
+
+def apply_decision(conn, prepared, record, cause):
+    outcome = settle(conn, prepared['tx'], record['outcome'] == 'commit', cause)
+    state = 'committed' if record['outcome'] == 'commit' else 'aborted'
+    conn.execute('UPDATE prepared_branches SET outcome=?, decision=? WHERE tx=?',
+                 (state, encode(record), prepared['tx']))
+    return state, outcome
+
+
+def import_decision(conn, tx, decision):
+    """Settle one prepared branch from a decision recorded in the decision store."""
+    record = decision_record(decision)
+    prepared = conn.execute('SELECT * FROM prepared_branches WHERE tx=?', (name(tx),)).fetchone()
+    if prepared is None:
+        raise Rejected('branch_not_prepared', tx=tx)
+    if prepared['outcome'] is not None:
+        if prepared['decision'] == encode(record):
+            return {'status': 'decision_already_imported', 'tx': tx, 'outcome': prepared['outcome']}
+        raise Rejected('branch_decision_conflict', tx=tx)
+    bind(prepared, record)
+    state, outcome = apply_decision(conn, prepared, record,
+                                    record['kind'] + ':' + record['issuer'])
+    return {'status': 'branch_' + state, 'tx': tx, 'decision': record['outcome'],
+            'published': outcome['published'], 'regranted': outcome['regranted']}
+
+
+def recover(conn, decisions):
+    """Settle every prepared branch whose durable decision is offered; report the rest.
+
+    A prepared branch without a matching decision stays prepared: a missing
+    decision is never confused with an explicit rollback.
+    """
+    if not isinstance(decisions, list):
+        raise Rejected('invalid_decision_record')
+    records = [decision_record(item) for item in decisions]
+    rows = conn.execute('SELECT * FROM prepared_branches WHERE outcome IS NULL ORDER BY tx').fetchall()
+    settled = []
+    waiting = []
+    for prepared in rows:
+        match = next((record for record in records if binds(prepared, record)), None)
+        if match is None:
+            waiting.append({'tx': prepared['tx'], 'coordinator': prepared['coordinator'],
+                            'term': prepared['term'], 'digest': prepared['digest']})
+            continue
+        state, outcome = apply_decision(conn, prepared, match,
+                                        'recovery:' + match['kind'] + ':' + match['issuer'])
+        settled.append({'tx': prepared['tx'], 'decision': match['outcome'],
+                        'published': outcome['published'], 'regranted': outcome['regranted']})
+    return {'status': 'recovery_complete', 'settled': settled, 'waiting': waiting}
