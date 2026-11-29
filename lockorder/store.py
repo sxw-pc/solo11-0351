@@ -35,14 +35,52 @@ CREATE TABLE IF NOT EXISTS held_locks (
 );
 CREATE TABLE IF NOT EXISTS lock_requests (
     ticket TEXT PRIMARY KEY, sequence INTEGER NOT NULL UNIQUE, tx TEXT NOT NULL REFERENCES transactions(tx),
-    resource TEXT NOT NULL REFERENCES resources(resource), mode TEXT NOT NULL CHECK (mode IN ('S', 'X')),
-    state TEXT NOT NULL
+    kind TEXT NOT NULL CHECK (kind IN ('resource', 'position', 'range')),
+    resource TEXT REFERENCES resources(resource),
+    namespace TEXT, position INTEGER, lo INTEGER, hi INTEGER,
+    mode TEXT NOT NULL CHECK (mode IN ('S', 'X')), state TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_wait_per_tx ON lock_requests(tx) WHERE state='waiting';
 CREATE INDEX IF NOT EXISTS resource_queue ON lock_requests(resource, sequence) WHERE state='waiting';
+CREATE INDEX IF NOT EXISTS position_queue ON lock_requests(namespace, position) WHERE state='waiting';
+CREATE INDEX IF NOT EXISTS range_queue ON lock_requests(namespace, lo, hi) WHERE state='waiting';
 CREATE TABLE IF NOT EXISTS lock_transitions (
     number INTEGER PRIMARY KEY, ticket TEXT NOT NULL REFERENCES lock_requests(ticket),
     state TEXT NOT NULL, cause TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS positions (
+    namespace TEXT NOT NULL, position INTEGER NOT NULL, value TEXT NOT NULL, version INTEGER NOT NULL,
+    creating_tx TEXT REFERENCES transactions(tx), deleting_tx TEXT REFERENCES transactions(tx),
+    PRIMARY KEY (namespace, position)
+);
+CREATE TABLE IF NOT EXISTS position_intents (
+    tx TEXT NOT NULL REFERENCES transactions(tx), namespace TEXT NOT NULL, position INTEGER NOT NULL,
+    op TEXT NOT NULL CHECK (op IN ('insert', 'move_in', 'move_out', 'delete')),
+    value TEXT NOT NULL, base_version INTEGER NOT NULL, state TEXT NOT NULL, prior_value TEXT,
+    PRIMARY KEY (tx, namespace, position)
+);
+CREATE TABLE IF NOT EXISTS position_revisions (
+    namespace TEXT NOT NULL, position INTEGER NOT NULL, revision INTEGER NOT NULL,
+    tx TEXT NOT NULL REFERENCES transactions(tx), old_value TEXT, new_value TEXT,
+    op TEXT NOT NULL CHECK (op IN ('insert', 'move_in', 'move_out', 'delete')),
+    PRIMARY KEY (namespace, position, revision)
+);
+CREATE TABLE IF NOT EXISTS position_holds (
+    tx TEXT NOT NULL REFERENCES transactions(tx), namespace TEXT NOT NULL, position INTEGER NOT NULL,
+    mode TEXT NOT NULL CHECK (mode IN ('S', 'X')), PRIMARY KEY (tx, namespace, position)
+);
+CREATE TABLE IF NOT EXISTS range_holds (
+    tx TEXT NOT NULL REFERENCES transactions(tx), namespace TEXT NOT NULL,
+    lo INTEGER NOT NULL, hi INTEGER NOT NULL, mode TEXT NOT NULL CHECK (mode IN ('S', 'X')),
+    PRIMARY KEY (tx, namespace, lo, hi)
+);
+CREATE TABLE IF NOT EXISTS predicate_reads (
+    tx TEXT NOT NULL REFERENCES transactions(tx), ticket TEXT NOT NULL,
+    namespace TEXT NOT NULL, lo INTEGER NOT NULL, hi INTEGER NOT NULL, PRIMARY KEY (tx, ticket)
+);
+CREATE TABLE IF NOT EXISTS predicate_read_versions (
+    tx TEXT NOT NULL REFERENCES transactions(tx), namespace TEXT NOT NULL,
+    position INTEGER NOT NULL, version INTEGER NOT NULL, PRIMARY KEY (tx, namespace, position)
 );
 CREATE TABLE IF NOT EXISTS resolver_grants (
     principal TEXT NOT NULL, team TEXT NOT NULL, allow_guarded INTEGER NOT NULL, enabled INTEGER NOT NULL,

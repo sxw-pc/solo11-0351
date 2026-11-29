@@ -3,12 +3,22 @@ from .locks import blockers
 from .wire import fingerprint
 
 
+def edge_resource(request):
+    """Stable non-null label naming the conflict domain of a lock request."""
+    kind = request['kind']
+    if kind == 'resource':
+        return request['resource']
+    if kind == 'position':
+        return f'pos:{request["namespace"]}:{request["position"]}'
+    return f'range:{request["namespace"]}:[{request["lo"]},{request["hi"]})'
+
+
 def observe(conn):
     waiting = conn.execute("SELECT * FROM lock_requests WHERE state='waiting' ORDER BY sequence").fetchall()
     edges = []
     for request in waiting:
         for blocker, basis in blockers(conn, request):
-            edges.append((request['tx'], blocker, request['ticket'], request['resource'], basis))
+            edges.append((request['tx'], blocker, request['ticket'], edge_resource(request), basis))
     return sorted(edges)
 
 
