@@ -17,7 +17,11 @@ class Audit(LockCase):
         # The demo completes both transactions; create a current holder for the held_locks probe.
         self.call('begin',tx='later',owner='later',team='finance')
         self.req('later','billing','S')
-        for name, statement in [*[(table,f'DELETE FROM "{table}"') for table in TABLES],
+        # Lease tables are legitimately empty for a lease-free history; only
+        # populated projections can expose a deleted-row difference.
+        populated = [table for table in TABLES
+                     if self.conn.execute(f'SELECT 1 FROM "{table}" LIMIT 1').fetchone()]
+        for name, statement in [*[(table,f'DELETE FROM "{table}"') for table in populated],
                                 ('last-request','DELETE FROM command_journal WHERE number=(SELECT max(number) FROM command_journal)'),
                                 ('changed-result',"UPDATE command_journal SET outcome='{}' WHERE number=1")]:
             with self.subTest(table=name):

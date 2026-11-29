@@ -23,9 +23,12 @@ class LockCase(unittest.TestCase):
     def start(self, tx, importance=0, guarded=False):
         return self.call('begin', tx=tx, owner=tx, team='team-' + tx, importance=importance, guarded=guarded)
 
-    def req(self, tx, resource, mode='X', ticket=None):
-        return self.call('acquire', tx=tx, owner=tx, resource=resource, mode=mode,
+    def req(self, tx, resource, mode='X', ticket=None, lease_term=None):
+        arguments = dict(tx=tx, owner=tx, resource=resource, mode=mode,
                          ticket=ticket or f'{tx}-{resource}-{mode}')
+        if lease_term is not None:
+            arguments['lease_term'] = lease_term
+        return self.call('acquire', **arguments)
 
     def scope(self, principal, tx, allow_guarded=False, enabled=True):
         return self.call('authorize', principal=principal, team='team-' + tx,

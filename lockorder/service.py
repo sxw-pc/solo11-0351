@@ -2,7 +2,7 @@
 import inspect
 import json
 
-from . import coordinator, locks, work
+from . import coordinator, lease, locks, work
 from .store import transaction
 from .wire import Rejected, encode, fingerprint, name
 
@@ -11,8 +11,13 @@ OPERATIONS = {
     'begin': work.begin,
     'acquire': locks.acquire,
     'withdraw': locks.withdraw,
+    'renew': locks.renew,
     'write': work.stage,
     'finish': work.finish,
+    'tick': lease.tick,
+    'authorize_clock': lease.authorize,
+    'reap': locks.reap,
+    'confirm': locks.confirm,
     'authorize': coordinator.authorize,
     'scan': coordinator.scan,
     'resolve': coordinator.resolve,

@@ -1,5 +1,5 @@
 """Transaction ownership, fenced write intents and terminal resource revisions."""
-from . import locks
+from . import lease, locks
 from .wire import Rejected, name, number
 
 
@@ -18,17 +18,21 @@ def resource(conn, resource, value):
     return {'status': 'resource_created', 'resource': resource, 'version': 0}
 
 
-def begin(conn, tx, owner, team, importance=0, guarded=False):
+def begin(conn, tx, owner, team, importance=0, guarded=False, lease_term=None):
     name(tx)
     name(owner)
     name(team)
     number(importance)
     if type(guarded) is not bool:
         raise Rejected('invalid_guarded_flag')
+    if lease_term is not None:
+        number(lease_term, 1)
     if conn.execute('SELECT 1 FROM transactions WHERE tx=?', (tx,)).fetchone():
         raise Rejected('transaction_identity_used', tx=tx)
     sequence = conn.execute('SELECT coalesce(max(admission),0)+1 FROM transactions').fetchone()[0]
-    conn.execute('INSERT INTO transactions VALUES (?, ?, ?, ?, ?, ?, ?)', (tx, owner, team, importance, guarded, sequence, 'active'))
+    conn.execute('INSERT INTO transactions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                 (tx, owner, team, importance, guarded, sequence, 'active',
+                  lease_term, 1 if lease_term is not None else None, None))
     return {'status': 'transaction_begun', 'tx': tx, 'admission': sequence}
 
 
@@ -41,6 +45,8 @@ def stage(conn, tx, owner, resource, value):
     holder = conn.execute("SELECT 1 FROM held_locks WHERE resource=? AND tx=? AND mode='X'", (resource, tx)).fetchone()
     if holder is None:
         raise Rejected('exclusive_lock_required', resource=resource)
+    # A lease boundary fences new writes even before an expiry event is run.
+    lease.fence(conn, tx)
     conn.execute('INSERT INTO write_intents VALUES (?, ?, ?, ?) ON CONFLICT(tx,resource) DO UPDATE SET value=excluded.value',
                  (tx, resource, value, 'staged'))
     return {'status': 'write_staged', 'tx': tx, 'resource': resource}
@@ -50,6 +56,9 @@ def settle(conn, tx, commit, cause):
     staged = conn.execute("SELECT * FROM write_intents WHERE tx=? AND state='staged' ORDER BY resource", (tx,)).fetchall()
     published = []
     if commit:
+        # Publication requires every staged resource to still hold a live
+        # exclusive lease; one expired lock bars the whole commit.
+        lease.fence(conn, tx, [intent['resource'] for intent in staged])
         for intent in staged:
             resource = intent['resource']
             prior = locks.resource_row(conn, resource)

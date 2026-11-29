@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS journal_tip (
 CREATE TABLE IF NOT EXISTS transactions (
     tx TEXT PRIMARY KEY, owner TEXT NOT NULL, team TEXT NOT NULL,
     importance INTEGER NOT NULL, guarded INTEGER NOT NULL,
-    admission INTEGER NOT NULL UNIQUE, state TEXT NOT NULL
+    admission INTEGER NOT NULL UNIQUE, state TEXT NOT NULL,
+    lease_term INTEGER, lease_generation INTEGER, lease_state TEXT
 );
 CREATE TABLE IF NOT EXISTS resources (
     resource TEXT PRIMARY KEY, value TEXT NOT NULL, version INTEGER NOT NULL
@@ -31,12 +32,14 @@ CREATE TABLE IF NOT EXISTS committed_writes (
 );
 CREATE TABLE IF NOT EXISTS held_locks (
     resource TEXT NOT NULL REFERENCES resources(resource), tx TEXT NOT NULL REFERENCES transactions(tx),
-    mode TEXT NOT NULL CHECK (mode IN ('S', 'X')), PRIMARY KEY (resource, tx)
+    mode TEXT NOT NULL CHECK (mode IN ('S', 'X')),
+    lease_term INTEGER, lease_deadline INTEGER, lease_generation INTEGER,
+    PRIMARY KEY (resource, tx)
 );
 CREATE TABLE IF NOT EXISTS lock_requests (
     ticket TEXT PRIMARY KEY, sequence INTEGER NOT NULL UNIQUE, tx TEXT NOT NULL REFERENCES transactions(tx),
     resource TEXT NOT NULL REFERENCES resources(resource), mode TEXT NOT NULL CHECK (mode IN ('S', 'X')),
-    state TEXT NOT NULL
+    state TEXT NOT NULL, lease_term INTEGER
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_wait_per_tx ON lock_requests(tx) WHERE state='waiting';
 CREATE INDEX IF NOT EXISTS resource_queue ON lock_requests(resource, sequence) WHERE state='waiting';
@@ -59,6 +62,23 @@ CREATE TABLE IF NOT EXISTS graph_edges (
 CREATE TABLE IF NOT EXISTS resolutions (
     resolution TEXT PRIMARY KEY, scan TEXT NOT NULL REFERENCES graph_scans(scan), principal TEXT NOT NULL,
     focus TEXT NOT NULL, disposition TEXT NOT NULL, victim TEXT, regranted TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lease_clock (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1), now INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS coordination_grants (
+    principal TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('advance', 'confirm')),
+    enabled INTEGER NOT NULL, PRIMARY KEY (principal, role)
+);
+CREATE TABLE IF NOT EXISTS lease_events (
+    event TEXT PRIMARY KEY, tx TEXT NOT NULL REFERENCES transactions(tx), disposition TEXT NOT NULL,
+    next_disposition TEXT, principal TEXT NOT NULL, resume INTEGER NOT NULL,
+    acknowledged INTEGER NOT NULL DEFAULT 0, released TEXT NOT NULL, regranted TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lock_isolations (
+    key TEXT PRIMARY KEY, tx TEXT NOT NULL REFERENCES transactions(tx),
+    resource TEXT NOT NULL REFERENCES resources(resource), mode TEXT NOT NULL CHECK (mode IN ('S', 'X')),
+    generation INTEGER NOT NULL, event TEXT NOT NULL REFERENCES lease_events(event), state TEXT NOT NULL
 );
 """
 
