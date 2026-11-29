@@ -36,6 +36,30 @@ def blockers(conn, request):
     ]
 
 
+def wait_basis(conn, meter=None):
+    """Queues and holders for resources with waiting requests: the compact graph basis.
+
+    Derived from the current lock tables on every call, so grants, withdrawals and
+    settlements are reflected in the next observation without a separate cache.
+    """
+    waiting = conn.execute("SELECT * FROM lock_requests WHERE state='waiting' "
+                           'ORDER BY resource, sequence').fetchall()
+    if meter is not None:
+        meter.spend(checked=len(waiting))
+    basis = {}
+    for row in waiting:
+        basis.setdefault(row['resource'], {'queue': [], 'holders': []})['queue'].append(row)
+    if basis:
+        marks = ', '.join('?' for _ in basis)
+        holders = conn.execute(f'SELECT resource, tx, mode FROM held_locks WHERE resource IN ({marks}) '
+                               'ORDER BY resource, tx', sorted(basis)).fetchall()
+        if meter is not None:
+            meter.spend(checked=len(holders))
+        for row in holders:
+            basis[row['resource']]['holders'].append((row['tx'], row['mode']))
+    return basis
+
+
 def transition(conn, ticket, state, cause):
     conn.execute('UPDATE lock_requests SET state=? WHERE ticket=?', (state, ticket))
     conn.execute('INSERT INTO lock_transitions(ticket, state, cause) VALUES (?, ?, ?)', (ticket, state, cause))
@@ -49,13 +73,36 @@ def grant(conn, request, cause):
 
 
 def drain(conn, resources, cause):
+    """Grant newly unblocked waiters in one sweep per resource queue.
+
+    Equivalent to re-checking every waiter with `blockers` in sequence order, but the
+    holder set and the still-waiting older counts are maintained incrementally instead
+    of re-scanning the queue for every request.
+    """
     newly_granted = []
     for resource in sorted(resources):
         requests = conn.execute("SELECT * FROM lock_requests WHERE resource=? AND state='waiting' ORDER BY sequence",
                                 (resource,)).fetchall()
+        if not requests:
+            continue
+        held = {row['tx']: row['mode']
+                for row in conn.execute('SELECT tx, mode FROM held_locks WHERE resource=?', (resource,))}
+        x_holders = sum(1 for mode in held.values() if mode == 'X')
+        older_x = 0
+        older_any = 0
         for request in requests:
-            if not blockers(conn, request):
-                newly_granted.append(grant(conn, request, cause))
+            own = held.get(request['tx'])
+            if request['mode'] == 'S':
+                blocked = x_holders - (own == 'X') > 0 or older_x > 0
+            else:
+                blocked = len(held) - (own is not None) > 0 or older_any > 0
+            if blocked:
+                older_x += request['mode'] == 'X'
+                older_any += 1
+                continue
+            newly_granted.append(grant(conn, request, cause))
+            held[request['tx']] = request['mode']
+            x_holders += request['mode'] == 'X'
     return newly_granted
 
 

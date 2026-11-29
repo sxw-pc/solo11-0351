@@ -49,12 +49,13 @@ CREATE TABLE IF NOT EXISTS resolver_grants (
     PRIMARY KEY (principal, team)
 );
 CREATE TABLE IF NOT EXISTS graph_scans (
-    scan TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, cycles TEXT NOT NULL
+    scan TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, cycles TEXT NOT NULL,
+    mode TEXT NOT NULL, budget INTEGER NOT NULL, checked INTEGER NOT NULL, stored INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS graph_edges (
-    scan TEXT NOT NULL REFERENCES graph_scans(scan), waiter TEXT NOT NULL, blocker TEXT NOT NULL,
-    waiting_ticket TEXT NOT NULL, resource TEXT NOT NULL, basis TEXT NOT NULL,
-    PRIMARY KEY (scan, waiting_ticket, blocker, basis)
+CREATE TABLE IF NOT EXISTS graph_records (
+    scan TEXT NOT NULL REFERENCES graph_scans(scan), ordinal INTEGER NOT NULL,
+    kind TEXT NOT NULL, body TEXT NOT NULL,
+    PRIMARY KEY (scan, ordinal)
 );
 CREATE TABLE IF NOT EXISTS resolutions (
     resolution TEXT PRIMARY KEY, scan TEXT NOT NULL REFERENCES graph_scans(scan), principal TEXT NOT NULL,
